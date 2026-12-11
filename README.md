@@ -16,7 +16,7 @@ Requirements: Python 3.10+ and Node.js 18+.
 
 1. Create and activate a Python virtual environment in the project root.
 2. Install backend dependencies: `pip install -r requirements.txt`
-3. Copy `.env.example` to `.env` and set a unique `SECRET_KEY` before using non-demo accounts. Flask does not load `.env` automatically; export the values in your shell or use a local dotenv runner.
+3. Copy `.env.example` to `.env` and set a unique `SECRET_KEY` before using non-demo accounts. The backend loads `.env` at startup (via python-dotenv); variables already set in your shell or hosting dashboard take precedence. `.env` is gitignored — never commit real secrets.
 4. Install frontend dependencies: `cd frontend` then `npm install`.
 5. In one terminal, from the project root, run `python -m backend.app`.
 6. In another terminal, run `cd frontend` then `npm run dev`, and open `http://localhost:5173`.

@@ -1,6 +1,7 @@
 import os
 from functools import wraps
 from flask import Flask, jsonify, request, session, send_from_directory
+from dotenv import load_dotenv
 from flask_cors import CORS
 from werkzeug.security import generate_password_hash, check_password_hash
 from .models import db, User, Profile, Plan, Order
@@ -9,8 +10,12 @@ from .market import get_market_snapshot, find_instrument, summarize_portfolio
 from .ai_agent import build_ai_recommendations, answer_chat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(ROOT, '.env'))
 app = Flask(__name__, static_folder=os.path.join(ROOT, 'frontend', 'dist'), static_url_path='')
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'local-demo-only-change-this-secret')
+secret_key = os.environ.get('SECRET_KEY')
+if not secret_key or secret_key == 'replace-with-a-long-random-secret':
+    raise RuntimeError('SECRET_KEY is not set. Copy .env.example to .env and set a long random SECRET_KEY.')
+app.config['SECRET_KEY'] = secret_key
 db_url = os.environ.get('DATABASE_URL', 'sqlite:///investment_planner.db')
 if db_url.startswith('postgres://'): db_url = db_url.replace('postgres://', 'postgresql://', 1)
 app.config['SQLALCHEMY_DATABASE_URI'] = db_url
@@ -240,4 +245,4 @@ def static_files(path):
     return send_from_directory(app.static_folder, path)
 
 
-if __name__ == '__main__': app.run(port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')
+if __name__ == '__main__': app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')

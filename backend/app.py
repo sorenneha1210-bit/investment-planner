@@ -54,6 +54,11 @@ def profile_dict(p):
 def catalog(): return jsonify(categories=CATALOG, goals=GOAL_LABELS)
 
 
+def _clean_name(value):
+    name = ' '.join(str(value or '').split())
+    return name if 2 <= len(name) <= 80 and all(c.isalpha() or c in " .'-" for c in name) else None
+
+
 @app.post('/api/register')
 def register():
     data = request.get_json(silent=True) or {}
@@ -63,7 +68,7 @@ def register():
     errors = {}
     if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+-]+@gmail\.com', email):
         errors['email'] = 'Please use a valid Gmail address ending in @gmail.com.'
-    if not (2 <= len(name) <= 80) or not all(c.isalpha() or c in " .'-" for c in name):
+    if _clean_name(name) is None:
         errors['name'] = 'Enter your name using letters only (2-80 characters).'
     if len(password) < 10: errors['password'] = 'Password must be at least 10 characters.'
     if errors: return jsonify(error='Please review the highlighted fields.', fields=errors), 400
@@ -100,6 +105,8 @@ def me():
 def save_profile(user):
     data = request.get_json(silent=True) or {}
     errors = validate_profile(data)
+    clean_name = _clean_name(data.get('name'))
+    if clean_name is None: errors['name'] = 'Enter your full name using letters only.'
     if errors: return jsonify(error='Please review the highlighted fields.', fields=errors), 400
     data.setdefault('horizon_months', 0)
     p = user.profile or Profile(user_id=user.id)
@@ -108,8 +115,9 @@ def save_profile(user):
         if field in ('age', 'horizon', 'horizon_months'): value = int(value)
         if field in ('income', 'monthly_investment'): value = float(value)
         setattr(p, field, value)
+    user.name = clean_name
     db.session.add(p); db.session.commit()
-    return jsonify(profile=profile_dict(p))
+    return jsonify(profile=profile_dict(p), user={'email': user.email, 'name': user.name})
 
 
 @app.post('/api/plans')
@@ -117,6 +125,7 @@ def save_profile(user):
 def create_plan(user):
     p = user.profile
     if not p: return jsonify(error='Save your financial profile before generating a plan.'), 400
+    if not _clean_name(user.name): return jsonify(error='Please add your name in My profile before generating a plan.', fields={'name': 'Your name is required.'}), 400
     result = recommend(profile_dict(p))
     snap = get_market_snapshot()
     funds = snap.get('mutual_funds') or []
@@ -126,6 +135,7 @@ def create_plan(user):
         'source': 'Simulated live feed — open the Market & Invest tab for live prices.',
     }
     result['profile'] = profile_dict(p)
+    result['user_name'] = user.name
     plan = Plan(user_id=user.id, snapshot=result)
     db.session.add(plan); db.session.commit()
     return jsonify(id=plan.id, plan=result, created_at=plan.created_at.isoformat()), 201

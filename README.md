@@ -8,7 +8,7 @@ An educational planning app for organizing goals, reviewing a transparent risk p
 - Python with Flask and Flask-SQLAlchemy
 - PostgreSQL for deployed use; SQLite is the zero-configuration local default
 - Pandas for table-based allocation processing (NumPy is available for future data preparation)
-- A documented rule-based risk baseline; no trained ML model or market data is claimed
+- A documented rule-based risk baseline; the return outlook is an illustration from long-term category assumptions with context from the simulated live market feed — no trained ML model or real external market data is claimed
 
 ## Run locally
 
@@ -25,17 +25,17 @@ To serve the built frontend through Flask, run `npm run build` in `frontend`, th
 
 ## What the planner does
 
-1. Accounts are created with Werkzeug's password hashing. Profile and plan endpoints require the signed session, and plan reads/feedback are scoped to the owning user.
-2. The profile accepts age (18–100), annual income, monthly contribution, goal, 1–70 year horizon, stated risk preference, and optional category interests. Values are validated server-side.
+1. Accounts are created with Werkzeug's password hashing; registration requires a name (letters only) and a valid Gmail address (`@gmail.com`). Profile and plan endpoints require the signed session, and plan reads/feedback are scoped to the owning user.
+2. The profile accepts age (18–100), annual income, monthly contribution, goal, horizon entered as separate years (0–70) and months (0–11) boxes, at least 1 year in total, stated risk preference, and optional category interests. Values are validated server-side.
 3. A simple, explainable 0–100 score starts from stated tolerance (low 10, balanced 30, high 50), adds up to 25 points for longer horizons, adjusts age by a bounded amount, and adjusts based on the contribution-to-income ratio. Scores below 34 are conservative; 34–66 moderate; 67+ aggressive. Score factors are shown in the app. This is a heuristic, not a psychometric instrument or trained classifier.
 4. Each risk class maps to a fixed sample allocation across stocks, mutual funds, bonds, gold, fixed deposits, and cash/savings. Chosen categories receive a small weight increase. For short (five years or less) education/home goals, the example moves weight toward deposits and cash and away from stocks and mutual funds. The result is normalized to exactly 100% and displayed alongside illustrative monthly amounts.
-5. No expected-return figure is generated because no trustworthy historical data source is configured. The catalogue descriptions are generic educational descriptions, not market data. There is no external API integration or data update time.
+5. A return outlook is shown as an illustrative annual range: each category carries a long-term assumed return range (for example equities 10–13% p.a.), weighted by the suggested allocation, then projected over the horizon (years + months) for the monthly contribution. The plan also carries live context from the simulated market feed (NIFTY 50 change today and average mutual-fund 3-year return, see the Market & Invest tab). These figures are not forecasts or guarantees and there is no external API integration.
 
 The planning calculation uses a Python list for the catalogue, dictionaries for the temporary profile/risk/allocation, and a Pandas DataFrame to calculate the normalized category weights. There is no normalization-based ML feature pipeline because this baseline does not train a model. A future trained model would need labeled, representative data, preprocessing/versioning, and held-out evaluation before use.
 
 ## Persistence and privacy
 
-The schema is created at startup for local convenience. It contains users (unique email and password hash), one financial profile per user, and saved plan snapshots with feedback. Do not deploy with the example secret, debug mode, or SQLite on ephemeral storage. For production, use HTTPS, a strong secret, secure cookie settings, CSRF protection, database migrations, backups, rate limits, and a reviewed privacy policy. Currency is not inferred by the current profile form: the `$` symbol in examples is a display convention, and values should be interpreted in the user's own currency.
+The schema is created at startup for local convenience. It contains users (unique email and password hash), one financial profile per user, and saved plan snapshots with feedback. Do not deploy with the example secret, debug mode, or SQLite on ephemeral storage. For production, use HTTPS, a strong secret, secure cookie settings, CSRF protection, database migrations, backups, rate limits, and a reviewed privacy policy. Amounts are entered and displayed in Indian Rupees (₹, en-IN formatting); the monthly investment accepts decimal values.
 
 ## Verification and limitations
 

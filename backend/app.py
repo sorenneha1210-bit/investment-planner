@@ -1,4 +1,5 @@
 import os
+import re
 from functools import wraps
 from flask import Flask, jsonify, request, session, send_from_directory
 from dotenv import load_dotenv
@@ -24,7 +25,14 @@ app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 CORS(app, supports_credentials=True, origins=os.environ.get('FRONTEND_ORIGIN', 'http://localhost:5173'))
 db.init_app(app)
-with app.app_context(): db.create_all()
+with app.app_context():
+    db.create_all()
+    from sqlalchemy import inspect, text
+    inspector = inspect(db.engine)
+    for table, column, ddl in (('user', 'name', 'VARCHAR(80)'), ('profile', 'horizon_months', 'INTEGER NOT NULL DEFAULT 0')):
+        if table in inspector.get_table_names() and column not in {c['name'] for c in inspector.get_columns(table)}:
+            db.session.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{column}" {ddl}'))
+            db.session.commit()
 
 
 def signed_in(fn):
@@ -38,7 +46,8 @@ def signed_in(fn):
 
 def profile_dict(p):
     return {'age': p.age, 'income': p.income, 'monthly_investment': p.monthly_investment,
-            'goal': p.goal, 'horizon': p.horizon, 'risk_preference': p.risk_preference, 'preferences': p.preferences or []}
+            'goal': p.goal, 'horizon': p.horizon, 'horizon_months': getattr(p, 'horizon_months', 0) or 0,
+            'risk_preference': p.risk_preference, 'preferences': p.preferences or []}
 
 
 @app.get('/api/catalog')
@@ -48,14 +57,20 @@ def catalog(): return jsonify(categories=CATALOG, goals=GOAL_LABELS)
 @app.post('/api/register')
 def register():
     data = request.get_json(silent=True) or {}
+    name = ' '.join(str(data.get('name', '')).split())
     email = str(data.get('email', '')).strip().lower()
     password = data.get('password', '')
-    if len(email) > 254 or '@' not in email or len(password) < 10:
-        return jsonify(error='Enter a valid email and a password with at least 10 characters.'), 400
+    errors = {}
+    if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+-]+@gmail\.com', email):
+        errors['email'] = 'Please use a valid Gmail address ending in @gmail.com.'
+    if not (2 <= len(name) <= 80) or not all(c.isalpha() or c in " .'-" for c in name):
+        errors['name'] = 'Enter your name using letters only (2-80 characters).'
+    if len(password) < 10: errors['password'] = 'Password must be at least 10 characters.'
+    if errors: return jsonify(error='Please review the highlighted fields.', fields=errors), 400
     if User.query.filter_by(email=email).first(): return jsonify(error='An account with this email already exists.'), 409
-    user = User(email=email, password_hash=generate_password_hash(password))
+    user = User(name=name, email=email, password_hash=generate_password_hash(password))
     db.session.add(user); db.session.commit(); session.clear(); session['user_id'] = user.id
-    return jsonify(user={'email': user.email}), 201
+    return jsonify(user={'email': user.email, 'name': user.name}), 201
 
 
 @app.post('/api/login')
@@ -65,7 +80,7 @@ def login():
     if not user or not check_password_hash(user.password_hash, str(data.get('password', ''))):
         return jsonify(error='Email or password was not recognized.'), 401
     session.clear(); session['user_id'] = user.id
-    return jsonify(user={'email': user.email})
+    return jsonify(user={'email': user.email, 'name': user.name})
 
 
 @app.post('/api/logout')
@@ -76,7 +91,7 @@ def logout(): session.clear(); return jsonify(ok=True)
 def me():
     user = db.session.get(User, session.get('user_id')) if session.get('user_id') else None
     if not user: return jsonify(user=None)
-    return jsonify(user={'email': user.email}, profile=profile_dict(user.profile) if user.profile else None,
+    return jsonify(user={'email': user.email, 'name': user.name}, profile=profile_dict(user.profile) if user.profile else None,
                    plans=[{'id': p.id, 'created_at': p.created_at.isoformat(), 'goal': p.snapshot.get('goal_label')} for p in user.plans])
 
 
@@ -86,10 +101,11 @@ def save_profile(user):
     data = request.get_json(silent=True) or {}
     errors = validate_profile(data)
     if errors: return jsonify(error='Please review the highlighted fields.', fields=errors), 400
+    data.setdefault('horizon_months', 0)
     p = user.profile or Profile(user_id=user.id)
-    for field in ('age', 'income', 'monthly_investment', 'goal', 'horizon', 'risk_preference', 'preferences'):
+    for field in ('age', 'income', 'monthly_investment', 'goal', 'horizon', 'horizon_months', 'risk_preference', 'preferences'):
         value = data[field]
-        if field in ('age', 'horizon'): value = int(value)
+        if field in ('age', 'horizon', 'horizon_months'): value = int(value)
         if field in ('income', 'monthly_investment'): value = float(value)
         setattr(p, field, value)
     db.session.add(p); db.session.commit()
@@ -102,6 +118,13 @@ def create_plan(user):
     p = user.profile
     if not p: return jsonify(error='Save your financial profile before generating a plan.'), 400
     result = recommend(profile_dict(p))
+    snap = get_market_snapshot()
+    funds = snap.get('mutual_funds') or []
+    result['market'] = {
+        'nifty_change_pct': snap['nifty']['change_pct'],
+        'avg_mf_ret_3y': round(sum(m['ret_3y'] for m in funds) / len(funds), 1) if funds else None,
+        'source': 'Simulated live feed — open the Market & Invest tab for live prices.',
+    }
     result['profile'] = profile_dict(p)
     plan = Plan(user_id=user.id, snapshot=result)
     db.session.add(plan); db.session.commit()
